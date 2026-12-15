@@ -15,10 +15,10 @@ struct ClaudeHookEvent: Codable, Equatable {
     struct Source: RawRepresentable, Codable, Hashable, CaseIterable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
-        static let claudeCode = Self(rawValue: "claude-code"), codex = Self(rawValue: "codex")
-        static let allCases: [Self] = [.claudeCode, .codex]
-        var title: String { self == .codex ? "Codex" : self == .claudeCode ? "Claude Code" : rawValue }
-        var colorHex: Int { self == .codex ? 0x78C8EB : self == .claudeCode ? 0xE9AC86 : 0xB9A0E8 }
+        static let claudeCode = Self(rawValue: "claude-code"), codex = Self(rawValue: "codex"), antigravity = Self(rawValue: "antigravity")
+        static let allCases: [Self] = [.claudeCode, .codex, .antigravity]
+        var title: String { self == .codex ? "Codex" : self == .claudeCode ? "Claude Code" : self == .antigravity ? "Antigravity" : rawValue }
+        var colorHex: Int { self == .codex ? 0x78C8EB : self == .claudeCode ? 0xE9AC86 : self == .antigravity ? 0x8CC5A5 : 0xB9A0E8 }
         var isValid: Bool { rawValue.range(of: "^[a-z][a-z0-9-]{0,63}$", options: .regularExpression) != nil }
         init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
         func encode(to encoder: Encoder) throws { var value = encoder.singleValueContainer(); try value.encode(rawValue) }

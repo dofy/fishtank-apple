@@ -491,7 +491,7 @@ final class AquariumScene: SKScene {
         let brandColor = color(event.agentColorHex)
         if reducedMotion {
             let marker = SKSpriteNode(color: statusColor, size: CGSize(width: 5, height: 3))
-            marker.position = CGPoint(x: event.agent == .codex ? 148 : 172, y: size.height - 5)
+            marker.position = CGPoint(x: event.agent == .codex ? 148 : event.agent == .antigravity ? 160 : 172, y: size.height - 5)
             signal.addChild(marker)
         } else {
             for index in 0..<(event.status == .responded ? 5 : 3) {

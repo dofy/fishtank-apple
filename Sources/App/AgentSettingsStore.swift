@@ -31,7 +31,8 @@ final class AgentSettingsStore: ObservableObject {
             catch { agents = []; storageError = L10n.text("Agent settings could not be read. The original data was preserved. Reopen the app or restore a backup.") }
         } else {
             agents = [.builtIn(.claudeCode, enabled: defaults.object(forKey: "claudeHooks.enabled") as? Bool ?? true),
-                      .builtIn(.codex, enabled: defaults.object(forKey: "codexHooks.enabled") as? Bool ?? true)]
+                      .builtIn(.codex, enabled: defaults.object(forKey: "codexHooks.enabled") as? Bool ?? true),
+                      .builtIn(.antigravity, enabled: defaults.object(forKey: "antigravityHooks.enabled") as? Bool ?? true)]
         }
     }
     var enabledCount: Int { agents.filter(\.enabled).count }
@@ -59,7 +60,10 @@ final class AgentSettingsStore: ObservableObject {
     private func persist() {
         guard storageError == nil else { return }
         if let data = try? JSONEncoder().encode(agents) { defaults.set(data, forKey: "agents.registrations") }
-        for a in agents where a.isBuiltIn { defaults.set(a.enabled, forKey: a.source == .codex ? "codexHooks.enabled" : "claudeHooks.enabled") }
+        for a in agents where a.isBuiltIn {
+            let key = a.source == .codex ? "codexHooks.enabled" : a.source == .antigravity ? "antigravityHooks.enabled" : "claudeHooks.enabled"
+            defaults.set(a.enabled, forKey: key)
+        }
         changed?()
     }
     func record(_ event: ClaudeHookEvent) {
@@ -79,8 +83,14 @@ final class AgentSettingsStore: ObservableObject {
         return (["/usr/bin/python3", script.path, "--source", id, "--app", executable.path]).map(AgentHookConfiguration.shellQuote).joined(separator: " ")
     }
     private func paths(for agent: AgentRegistration) -> Set<String> {
-        let legacy = Self.userHome.appendingPathComponent("Library/Application Support/" + (agent.source == .codex ? "FishtankCodexHook/codex-hook.py" : "FishtankClaudeHook/claude-hook.py"))
+        let subpath = agent.source == .codex ? "FishtankCodexHook/codex-hook.py" :
+            agent.source == .antigravity ? "FishtankAntigravityHook/antigravity-hook.py" :
+            "FishtankClaudeHook/claude-hook.py"
+        let legacy = Self.userHome.appendingPathComponent("Library/Application Support/" + subpath)
         return Set([legacy.path, bundledHook?.path].compactMap { $0 })
+    }
+    private func configFileName(for source: ClaudeHookEvent.Source) -> String {
+        source == .claudeCode ? "settings.json" : "hooks.json"
     }
     #if DEBUG
     var validationFolders: [String: URL] = [:]
@@ -101,12 +111,13 @@ final class AgentSettingsStore: ObservableObject {
         }
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false; panel.showsHiddenFiles = true
-        let name = agent.source == .codex ? ".codex" : ".claude"
+        let name = agent.source == .codex ? ".codex" : agent.source == .antigravity ? ".gemini/config" : ".claude"
+        let expectedLeaf = agent.source == .antigravity ? "config" : name
         panel.title = L10n.text("Select \(agent.name) Configuration Folder")
         panel.message = L10n.text("Select the \(name) folder. Only Fishtank's hooks will be managed; other settings and trust records remain.")
         panel.directoryURL = Self.userHome.appendingPathComponent(name); panel.prompt = L10n.text("Use This Folder")
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        guard url.lastPathComponent == name || FileManager.default.fileExists(atPath: url.appendingPathComponent(agent.source == .codex ? "hooks.json" : "settings.json").path) else { throw ConnectionError.wrongFolder(name) }
+        guard url.lastPathComponent == expectedLeaf || FileManager.default.fileExists(atPath: url.appendingPathComponent(configFileName(for: agent.source)).path) else { throw ConnectionError.wrongFolder(name) }
         _ = url.startAccessingSecurityScopedResource()
         do {
             let data = try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -128,7 +139,7 @@ final class AgentSettingsStore: ObservableObject {
             guard let directory = try folder(for: agent) else { return }
             defer { directory.stopAccessingSecurityScopedResource() }
             guard let command = command(for: id) else { throw ConnectionError.unavailable }
-            let file = directory.appendingPathComponent(agent.source == .codex ? "hooks.json" : "settings.json").resolvingSymlinksInPath()
+            let file = directory.appendingPathComponent(configFileName(for: agent.source)).resolvingSymlinksInPath()
             let original = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
             let updated = try AgentHookConfiguration.merge(original, source: agent.source, scriptPaths: paths(for: agent), command: command, remove: remove)
             if original != updated && !(remove && original == nil) {
@@ -143,7 +154,7 @@ final class AgentSettingsStore: ObservableObject {
             }
             if remove { removeLocal(id); return }
             configurationChecks[id] = L10n.message("\(AgentHookConfiguration.events(for: agent.source).count) hooks installed")
-            messages[id] = original == updated ? L10n.message("Configuration complete. Existing commands were left unchanged.") : agent.source == .codex ? L10n.message("Missing hooks installed. Review the new entries in Codex /hooks; existing trust records were preserved.") : L10n.message("Integration installed. Reopen the Claude Code session.")
+            messages[id] = original == updated ? L10n.message("Configuration complete. Existing commands were left unchanged.") : agent.source == .codex ? L10n.message("Missing hooks installed. Review the new entries in Codex /hooks; existing trust records were preserved.") : agent.source == .antigravity ? L10n.message("Integration installed. Reopen the Antigravity session.") : L10n.message("Integration installed. Reopen the Claude Code session.")
         } catch { messages[id] = L10n.message("Could not complete: \(safeDescription(error))") }
     }
     func check(_ id: String) {
@@ -152,7 +163,7 @@ final class AgentSettingsStore: ObservableObject {
             if agent.isBuiltIn {
                 guard let directory = try folder(for: agent) else { return }
                 defer { directory.stopAccessingSecurityScopedResource() }
-                let file = directory.appendingPathComponent(agent.source == .codex ? "hooks.json" : "settings.json")
+                let file = directory.appendingPathComponent(configFileName(for: agent.source))
                 let found = try AgentHookConfiguration.inspect(Data(contentsOf: file), source: agent.source, scriptPaths: paths(for: agent))
                 let expected = AgentHookConfiguration.events(for: agent.source).count
                 configurationChecks[id] = L10n.message("\(found.count)/\(expected) Fishtank hooks")

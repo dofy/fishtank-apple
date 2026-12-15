@@ -282,6 +282,7 @@
   "Install / Repair": "安装 / 修复",
   "Install Hook Automatically": "自动安装 hook",
   "Integration Check": "接入检查",
+  "Integration installed. Reopen the Antigravity session.": "接入已安装，请重新打开 Antigravity 会话。",
   "Integration installed. Reopen the Claude Code session.": "接入已安装，请重新打开 Claude Code 会话。",
   "Integration setup is incomplete. Select “Install / Repair” to finish it.": "接入配置不完整，点击「安装 / 修复」补齐。",
   "Interacted with fish": "已与鱼儿互动",

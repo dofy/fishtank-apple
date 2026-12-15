@@ -58,6 +58,13 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertEqual(ledger.accept(codex, now: now.addingTimeInterval(1)), true)
         XCTAssertEqual(ledger.sessions[claude.sessionKey]?.status, .permission)
         XCTAssertNil(event("Interrupt").status)
+        var agy = event("NeedsInput", session: "shared-id")
+        agy.source = .antigravity
+        XCTAssertEqual(agy.status, .input)
+        XCTAssertEqual(agy.agentTitle, "Antigravity")
+        XCTAssertEqual(ledger.accept(agy, now: now), true)
+        XCTAssertEqual(ledger.sessions.count, 3)
+        XCTAssertEqual(ledger.summary(source: .antigravity, now: now), L10n.render("{0} · Sessions waiting: {1}", arguments: ["Antigravity", "1"], language: L10n.language))
     }
     func testOldClaudeWireFormatRemainsDecodable() throws {
         let old = event("Stop")

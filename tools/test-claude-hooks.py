@@ -116,6 +116,48 @@ class HookTests(unittest.TestCase):
             subprocess.run(command + ["--uninstall"], env=env, check=True, capture_output=True)
             self.assertEqual(json.loads(settings.read_text()), json.loads(original))
 
+    def test_antigravity_metadata_event_mapping_and_stdout_contract(self):
+        base = dict(conversationId="agy-1", cwd="/Users/seven/myproj", lastUserInput="PRIVATE",
+                    transcriptPath="/tmp/PRIVATE.jsonl", artifactDirectoryPath="/tmp/PRIVATE")
+        ev = hook.normalize(dict(base, hookEventName="SessionStart"), source="antigravity")
+        self.assertEqual((ev["source"], ev["event"], ev["project"]), ("antigravity", "SessionStart", "myproj"))
+        self.assertNotIn("PRIVATE", json.dumps(ev))
+        self.assertEqual(hook.normalize(dict(base, hookEventName="PreInvocation", invocationNum=0), source="antigravity")["event"], "UserPromptSubmit")
+        self.assertEqual(hook.normalize(dict(base, hookEventName="PreInvocation", invocationNum=2), source="antigravity")["event"], "PostToolUse")
+        self.assertEqual(hook.normalize(dict(base, hookEventName="PreToolUse", toolCall={"name": "ask_question", "args": {"q": "PRIVATE"}}), source="antigravity")["event"], "NeedsInput")
+        self.assertIsNone(hook.normalize(dict(base, hookEventName="PreToolUse", toolCall={"name": "run_command"}), source="antigravity"))
+        self.assertEqual(hook.normalize(dict(base, hookEventName="PostToolUse", toolCall={"name": "run_command"}), source="antigravity")["event"], "PostToolUse")
+        self.assertEqual(hook.normalize(dict(base, hookEventName="PostToolUse", error="exit status 1"), source="antigravity")["event"], "PostToolUseFailure")
+        self.assertEqual(hook.normalize(dict(base, hookEventName="Stop", terminationReason="NO_TOOL_CALL"), source="antigravity")["event"], "Stop")
+        self.assertEqual(hook.normalize(dict(base, hookEventName="Stop", terminationReason="ERROR"), source="antigravity")["event"], "StopFailure")
+        self.assertEqual(hook.normalize(dict(base, hookEventName="Stop", terminationReason="USER_CANCELED"), source="antigravity")["event"], "Interrupt")
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "bridge.json"
+            config.write_text(json.dumps(dict(url="http://127.0.0.1:1/claude", token="x" * 64)))
+            for data in [b"invalid", json.dumps(dict(base, hookEventName="Stop", terminationReason="NO_TOOL_CALL")).encode()]:
+                result = subprocess.run([sys.executable, str(ROOT / "tools/claude-hook.py"), "--source", "antigravity", "--bridge", str(config)],
+                                        input=data, capture_output=True, timeout=2)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"{}\n", b""))
+
+    def test_antigravity_installer_preserves_other_groups_and_uninstalls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            hooks = home / ".gemini/config/hooks.json"
+            hooks.parent.mkdir(parents=True)
+            original = {"kurocat-companion": {"SessionStart": [{"type": "command", "command": "echo keep", "timeout": 3}]}}
+            hooks.write_text(json.dumps(original))
+            bridge = home / "bridge.json"; bridge.write_text("{}")
+            cmd = [sys.executable, str(ROOT / "tools/install-antigravity-hooks.py"), "--hooks", str(hooks), "--bridge", str(bridge)]
+            env = dict(os.environ, HOME=str(home))
+            for _ in range(2):
+                subprocess.run(cmd, env=env, capture_output=True, check=True)
+            installed = json.loads(hooks.read_text())
+            self.assertEqual(installed["kurocat-companion"], original["kurocat-companion"])
+            self.assertEqual(set(installed["fishtank"].keys()), {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"})
+            self.assertEqual(len(installed["fishtank"]["Stop"]), 1)
+            subprocess.run(cmd + ["--uninstall"], env=env, capture_output=True, check=True)
+            self.assertEqual(json.loads(hooks.read_text()), original)
+
     def test_offline_and_malformed_hooks_never_block_or_print(self):
         with tempfile.TemporaryDirectory() as folder:
             config = Path(folder) / "bridge.json"

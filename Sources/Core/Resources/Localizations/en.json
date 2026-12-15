@@ -282,6 +282,7 @@
   "Install / Repair": "Install / Repair",
   "Install Hook Automatically": "Install Hook Automatically",
   "Integration Check": "Integration Check",
+  "Integration installed. Reopen the Antigravity session.": "Integration installed. Reopen the Antigravity session.",
   "Integration installed. Reopen the Claude Code session.": "Integration installed. Reopen the Claude Code session.",
   "Integration setup is incomplete. Select “Install / Repair” to finish it.": "Integration setup is incomplete. Select “Install / Repair” to finish it.",
   "Interacted with fish": "Interacted with fish",

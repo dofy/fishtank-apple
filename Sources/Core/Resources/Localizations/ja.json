@@ -282,6 +282,7 @@
   "Install / Repair": "インストール / 修復",
   "Install Hook Automatically": "hookを自動インストール",
   "Integration Check": "連携チェック",
+  "Integration installed. Reopen the Antigravity session.": "連携をインストールしました。Antigravityセッションを開き直してください。",
   "Integration installed. Reopen the Claude Code session.": "連携をインストールしました。Claude Codeセッションを開き直してください。",
   "Integration setup is incomplete. Select “Install / Repair” to finish it.": "連携設定が不完全です。「インストール / 修復」で補完してください。",
   "Interacted with fish": "魚とふれあいました",

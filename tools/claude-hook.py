@@ -12,11 +12,61 @@ import uuid
 EVENTS = ("SessionStart", "UserPromptSubmit", "PermissionRequest", "Notification", "Stop",
           "StopFailure", "SessionEnd", "PostToolUse", "PostToolUseFailure")
 CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PermissionRequest", "PreToolUse", "PostToolUse", "Stop", "Interrupt", "SessionEnd")
+ANTIGRAVITY_EVENTS = ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop")
+ANTIGRAVITY_GROUPED_EVENTS = ("PreToolUse", "PostToolUse")
+ANTIGRAVITY_FAIL_REASONS = ("ERROR", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED")
+ANTIGRAVITY_INTERRUPT_REASONS = ("USER_CANCELED", "TERMINAL_CUSTOM_HOOK")
 NOTIFICATIONS = ("permission_prompt", "idle_prompt", "elicitation_dialog",
                  "elicitation_url_dialog", "agent_needs_input")
 
 
+def _normalize_antigravity(raw):
+    event = raw.get("hookEventName") or raw.get("hook_event_name")
+    session = raw.get("conversationId") or raw.get("session_id")
+    if not isinstance(event, str) or not isinstance(session, str) or not session or len(session.encode()) > 256:
+        return None
+    if event == "SessionStart":
+        mapped = "SessionStart"
+    elif event == "PreInvocation":
+        inv = raw.get("invocationNum", 0)
+        mapped = "UserPromptSubmit" if inv in (0, None) else "PostToolUse"
+    elif event == "PreToolUse":
+        tool_call = raw.get("toolCall")
+        tool_name = tool_call.get("name") if isinstance(tool_call, dict) else raw.get("tool_name")
+        if tool_name != "ask_question":
+            return None
+        mapped = "NeedsInput"
+    elif event == "PostToolUse":
+        mapped = "PostToolUseFailure" if raw.get("error") else "PostToolUse"
+    elif event == "Stop":
+        reason = raw.get("terminationReason")
+        if reason in ANTIGRAVITY_FAIL_REASONS:
+            mapped = "StopFailure"
+        elif reason in ANTIGRAVITY_INTERRUPT_REASONS:
+            mapped = "Interrupt"
+        else:
+            mapped = "Stop"
+    elif event in ("UserPromptSubmit", "PermissionRequest", "NeedsInput", "PostToolUseFailure", "StopFailure", "Interrupt", "SessionEnd"):
+        mapped = event
+    else:
+        return None
+    cwd = raw.get("cwd")
+    if not isinstance(cwd, str) or not cwd:
+        workspaces = raw.get("workspacePaths")
+        if isinstance(workspaces, list) and workspaces and isinstance(workspaces[0], str):
+            cwd = workspaces[0]
+    project = pathlib.Path(cwd).name if isinstance(cwd, str) and cwd else "本地项目"
+    project = "".join(c for c in project if c.isprintable())[:80] or "本地项目"
+    # Explicit allowlist: no lastUserInput, transcriptPath, artifactDirectoryPath, tool args or error details.
+    return dict(id=str(uuid.uuid4()), sessionID=session, project=project, event=mapped,
+                notificationType=None, sentAt=time.time(), source="antigravity")
+
+
 def normalize(raw, source="claude-code"):
+    if not isinstance(raw, dict):
+        return None
+    if source == "antigravity":
+        return _normalize_antigravity(raw)
     event = raw.get("hook_event_name")
     session = raw.get("session_id")
     allowed = CODEX_EVENTS if source == "codex" else EVENTS if source == "claude-code" else EVENTS + ("NeedsInput", "Interrupt")
@@ -45,9 +95,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def main():
+    source = "claude-code"
     try:
         arguments = sys.argv[1:]
-        source = "claude-code"
         if len(arguments) >= 2 and arguments[0] == "--source":
             source = arguments[1]
             if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", source): return
@@ -61,7 +111,7 @@ def main():
         if payload is None:
             return
         if arguments[0] == "--app":
-            result = subprocess.run([arguments[1], "--export-agent-bridge" if source == "codex" else "--export-claude-bridge"], capture_output=True, timeout=0.7)
+            result = subprocess.run([arguments[1], "--export-agent-bridge" if source != "claude-code" else "--export-claude-bridge"], capture_output=True, timeout=0.7)
             if result.returncode != 0:
                 return
             config = json.loads(result.stdout)
@@ -77,6 +127,10 @@ def main():
             response.read(1)
     except Exception:
         pass  # Observational hooks must never interrupt agents or inject context.
+    finally:
+        if source == "antigravity":
+            sys.stdout.write("{}\n")
+            sys.stdout.flush()
 
 
 if __name__ == "__main__":

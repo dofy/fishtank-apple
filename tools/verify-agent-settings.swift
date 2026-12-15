@@ -46,7 +46,7 @@ import SwiftUI
             let defaults = UserDefaults(suiteName: suite)!
             defaults.set(false, forKey: "claudeHooks.enabled"); defaults.set(true, forKey: "codexHooks.enabled")
             let migrated = AgentSettingsStore(defaults: defaults)
-            precondition(migrated.agents.count == 2 && migrated.agent("claude-code")?.enabled == false && migrated.agent("codex")?.enabled == true)
+            precondition(migrated.agents.count == 3 && migrated.agent("claude-code")?.enabled == false && migrated.agent("codex")?.enabled == true && migrated.agent("antigravity")?.enabled == true)
             let customID = migrated.add(name: "本地助手")!
             precondition(AgentSettingsStore(defaults: defaults).agent(customID) != nil)
             for agent in migrated.agents { migrated.removeLocal(agent.id) }

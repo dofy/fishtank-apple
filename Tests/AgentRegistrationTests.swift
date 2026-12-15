@@ -65,7 +65,7 @@ final class AgentRegistrationTests: XCTestCase {
     func testPresetsUseValidUniqueWireIDsAndPreserveInstallerBoundaries() throws {
         let registrations = AgentPreset.all.map(\.registration)
         XCTAssertEqual(try AgentRegistration.decode(JSONEncoder().encode(registrations)), registrations)
-        XCTAssertEqual(Set(AgentPreset.all.filter(\.supportsAutomaticSetup).map(\.id)), ["claude-code", "codex"])
+        XCTAssertEqual(Set(AgentPreset.all.filter(\.supportsAutomaticSetup).map(\.id)), ["claude-code", "codex", "antigravity"])
         for id in ["cursor", "gemini-cli", "opencode"] {
             let preset = try XCTUnwrap(AgentPreset.find(id))
             XCTAssertNotNil(preset.documentation)
@@ -74,6 +74,30 @@ final class AgentRegistrationTests: XCTestCase {
             XCTAssertTrue(try JSONDecoder().decode(ClaudeHookEvent.self, from: JSONEncoder().encode(event)).isValid)
         }
         XCTAssertNil(AgentPreset.find("agent-personal"))
+    }
+    func testAntigravityHookMergeInspectAndUninstallPreservesOtherGroups() throws {
+        let agyLegacy = "/Users/test/Library/Application Support/FishtankAntigravityHook/antigravity-hook.py"
+        let agyCommand = command(bundled, source: "antigravity")
+        let otherGroup: [String: Any] = [
+            "SessionStart": [handler("echo kurocat")],
+            "PostToolUse": [["matcher": ".*", "hooks": [handler("echo kurocat")]]]
+        ]
+        let original = try json(["kurocat-companion": otherGroup])
+        let merged = try AgentHookConfiguration.merge(original, source: .antigravity, scriptPaths: [agyLegacy, bundled], command: agyCommand, remove: false)
+        XCTAssertEqual(try AgentHookConfiguration.inspect(merged, source: .antigravity, scriptPaths: [agyLegacy, bundled]).count, 5)
+        // Byte-identical on idempotent re-run
+        XCTAssertEqual(try AgentHookConfiguration.merge(merged, source: .antigravity, scriptPaths: [agyLegacy, bundled], command: agyCommand, remove: false), merged)
+        let decoded = try JSONSerialization.jsonObject(with: merged) as! [String: Any]
+        XCTAssertEqual(try json(decoded["kurocat-companion"] as! [String: Any]), try json(otherGroup))
+        let fishtankGroup = try XCTUnwrap(decoded["fishtank"] as? [String: Any])
+        let preTool = try XCTUnwrap(fishtankGroup["PreToolUse"] as? [[String: Any]])
+        XCTAssertEqual(preTool.first?["matcher"] as? String, "ask_question")
+        // Uninstall removes fishtank group cleanly and preserves kurocat-companion
+        let removed = try AgentHookConfiguration.merge(merged, source: .antigravity, scriptPaths: [agyLegacy, bundled], command: "", remove: true)
+        XCTAssertTrue(try AgentHookConfiguration.inspect(removed, source: .antigravity, scriptPaths: [agyLegacy, bundled]).isEmpty)
+        let afterRemove = try JSONSerialization.jsonObject(with: removed) as! [String: Any]
+        XCTAssertNil(afterRemove["fishtank"])
+        XCTAssertEqual(try json(afterRemove["kurocat-companion"] as! [String: Any]), try json(otherGroup))
     }
     func testRegistrationRoundTripEmptyRemovalDuplicatesAndBounds() throws {
         let valid = [AgentRegistration.builtIn(.codex), AgentRegistration(id: "agent-local", name: "本地助手", colorHex: 0xB9A0E8)]
